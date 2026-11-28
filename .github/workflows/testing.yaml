@@ -20,13 +20,17 @@ concurrency:
 permissions: {}
 
 jobs:
-  ### Test the GitHub Action in this Repository ###
-  tests:
-    name: "Test local GitHub Action"
+  ### Unit tests for the tag rules ###
+  unit-tests:
+    name: "Unit tests (Python ${{ matrix.python-version }})"
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 10 # Increase this timeout value as needed
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
     steps:
       # Load the egress allow-list out-of-band from the
       # organisation's .github repository and publish it as
@@ -50,41 +54,214 @@ jobs:
         with:
           persist-credentials: false
 
-      # Perform setup prior to running test(s)
-      - name: "Testing setup step"
+      - name: "Set up Python"
+        # yamllint disable-line rule:line-length
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: "Run unit tests"
         shell: bash
         run: |
-          # Testing setup step
-          echo "Testing setup step"
-          echo "Testing setup step/summary output" >> "$GITHUB_STEP_SUMMARY"
+          # Run unit tests
+          python3 -m unittest discover -s tests -t . -v
 
-      - name: "Running local action: ${{ github.repository }}"
+  ### Test the GitHub Action in this Repository ###
+  tests:
+    name: "Test local GitHub Action"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      # Load the egress allow-list out-of-band from the
+      # organisation's .github repository and publish it as
+      # $CONNECTION_ALLOW_LIST for the harden-runner step below.
+      # yamllint disable-line rule:line-length
+      - uses: lfreleng-actions/harden-runner-block-action@65ff87957e1cac2de3203a85dbb07c31810321cb  # v0.16.4
+        with:
+          config: '@56d70f0eae78f334a598d1ffe071d4b821517b22'  # v0.17.1
+
+      # Harden the runner with the just-loaded allow-list.
+      - name: 'Harden runner (block)'
+        # yamllint disable-line rule:line-length
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c  # v2.23.0
+        with:
+          egress-policy: 'block'
+          allowed-endpoints: >
+            ${{ env.CONNECTION_ALLOW_LIST }}
+
+      - name: "Checkout repository"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Version, no method"
+        id: none
         uses: $/
         with:
-          input: "test input 💬"
+          images: '[{"name": "api"}]'
+          version: "1.4.0"
+          timestamp: "20261128T120000Z"
 
-      - name: "Validated local action: ${{ github.repository }}"
+      - name: "Check: version, no method"
         shell: bash
         env:
-          REPO: ${{ github.repository }}
+          TAGS_JSON: ${{ steps.none.outputs.tags_json }}
+          COMMON_TAGS: ${{ steps.none.outputs.common_tags }}
+          TIMESTAMP: ${{ steps.none.outputs.timestamp }}
+          IMAGE_COUNT: ${{ steps.none.outputs.image_count }}
         run: |
-          # Local action validation
-          echo "Validated local action: $REPO"
-          echo "Validation step summary output" >> "$GITHUB_STEP_SUMMARY"
+          # Check: version, no method
+          lf='["1.4.0-SNAPSHOT-latest", "1.4-STAGING-latest",
+            "1.4.0-20261128T120000Z"]'
+          jq -en --argjson got "$TAGS_JSON" --argjson lf "$lf" \
+            '$got == [{"name": "api", "tags": $lf}]'
+          jq -en --argjson got "$COMMON_TAGS" --argjson lf "$lf" \
+            '$got == $lf'
+          [ "$TIMESTAMP" = "20261128T120000Z" ]
+          [ "$IMAGE_COUNT" = "1" ]
 
-      # yamllint disable-line rule:line-length
-      - name: "Running local action: ${{ github.repository }} [Override Failure]"
+      - name: "Method latest, with version"
+        id: latest
         uses: $/
-        id: failure
-        continue-on-error: true
         with:
-          invalid_input: "Some garbage"
+          images: '[{"name": "api"}, {"name": "web"}]'
+          tag_method: "latest"
+          version: "1.4.0"
+          timestamp: "20261128T120000Z"
+
+      - name: "Check: method latest, with version"
+        shell: bash
+        env:
+          TAGS_JSON: ${{ steps.latest.outputs.tags_json }}
+          COMMON_TAGS: ${{ steps.latest.outputs.common_tags }}
+          IMAGE_COUNT: ${{ steps.latest.outputs.image_count }}
+        run: |
+          # Check: method latest, with version
+          tags='["latest", "1.4.0-SNAPSHOT-latest", "1.4-STAGING-latest",
+            "1.4.0-20261128T120000Z"]'
+          jq -en --argjson got "$TAGS_JSON" --argjson t "$tags" \
+            '$got == [{"name": "api", "tags": $t}, {"name": "web", "tags": $t}]'
+          jq -en --argjson got "$COMMON_TAGS" --argjson t "$tags" '$got == $t'
+          [ "$IMAGE_COUNT" = "2" ]
+
+      - name: "Method stream, no version"
+        id: stream
+        uses: $/
+        with:
+          images: '[{"name": "api"}, {"name": "web"}]'
+          tag_method: "stream"
+          stream: "london"
+
+      - name: "Check: method stream, no version"
+        shell: bash
+        env:
+          TAGS_JSON: ${{ steps.stream.outputs.tags_json }}
+          COMMON_TAGS: ${{ steps.stream.outputs.common_tags }}
+        run: |
+          # Check: method stream, no version
+          jq -en --argjson got "$TAGS_JSON" \
+            '$got == [{"name": "api", "tags": ["london"]},
+                      {"name": "web", "tags": ["london"]}]'
+          jq -en --argjson got "$COMMON_TAGS" '$got == ["london"]'
+
+      - name: "Method yaml-file, no version"
+        id: yaml
+        uses: $/
+        with:
+          images: >-
+            [{"name": "cr", "tag": "0.1.0"}, {"name": "sim", "tag": "2.3.1"}]
+          tag_method: "yaml-file"
+
+      - name: "Check: method yaml-file, no version"
+        shell: bash
+        env:
+          TAGS_JSON: ${{ steps.yaml.outputs.tags_json }}
+          COMMON_TAGS: ${{ steps.yaml.outputs.common_tags }}
+        run: |
+          # Check: method yaml-file, no version
+          jq -en --argjson got "$TAGS_JSON" \
+            '$got == [{"name": "cr", "tags": ["0.1.0"]},
+                      {"name": "sim", "tags": ["2.3.1"]}]'
+          jq -en --argjson got "$COMMON_TAGS" '$got == []'
+
+      - name: "Method yaml-file, with version and current time"
+        id: yaml_version
+        uses: $/
+        with:
+          images: '[{"name": "cr", "tag": "0.1.0"}, {"name": "sim", "tag": ""}]'
+          tag_method: "yaml-file"
+          version: "1.4.0"
+
+      - name: "Check: method yaml-file, with version and current time"
+        shell: bash
+        env:
+          TAGS_JSON: ${{ steps.yaml_version.outputs.tags_json }}
+          TIMESTAMP: ${{ steps.yaml_version.outputs.timestamp }}
+        run: |
+          # Check: method yaml-file, with version and current time
+          [[ "$TIMESTAMP" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]
+          lf="[\"1.4.0-SNAPSHOT-latest\", \"1.4-STAGING-latest\",
+            \"1.4.0-${TIMESTAMP}\"]"
+          jq -en --argjson got "$TAGS_JSON" --argjson lf "$lf" \
+            '$got == [{"name": "cr", "tags": (["0.1.0"] + $lf)},
+                      {"name": "sim", "tags": $lf}]'
+
+      - name: "Empty image list"
+        id: empty
+        uses: $/
+        with:
+          images: "[]"
+          tag_method: "latest"
+          summary: "false"
+
+      - name: "Check: empty image list"
+        shell: bash
+        env:
+          TAGS_JSON: ${{ steps.empty.outputs.tags_json }}
+          COMMON_TAGS: ${{ steps.empty.outputs.common_tags }}
+          IMAGE_COUNT: ${{ steps.empty.outputs.image_count }}
+        run: |
+          # Check: empty image list
+          jq -en --argjson got "$TAGS_JSON" '$got == []'
+          jq -en --argjson got "$COMMON_TAGS" '$got == ["latest"]'
+          [ "$IMAGE_COUNT" = "0" ]
 
       # Failure testing is also important
-      - name: "Error if step above did NOT fail"
-        if: steps.failure.outcome == 'success'
+      - name: "Unsupported method git-describe [must fail]"
+        id: git_describe
+        uses: $/
+        continue-on-error: true
+        with:
+          images: '[{"name": "api"}]'
+          tag_method: "git-describe"
+
+      - name: "Nothing to compute [must fail]"
+        id: nothing
+        uses: $/
+        continue-on-error: true
+        with:
+          images: '[{"name": "api"}]'
+
+      - name: "Error if a call above did NOT fail"
         shell: bash
+        env:
+          GIT_DESCRIBE: ${{ steps.git_describe.outcome }}
+          GIT_DESCRIBE_TAGS: ${{ steps.git_describe.outputs.tags_json }}
+          NOTHING: ${{ steps.nothing.outcome }}
+          NOTHING_TAGS: ${{ steps.nothing.outputs.tags_json }}
         run: |
-          # Error if step above did NOT fail
-          echo "Error: previous test step did NOT fail ❌"
-          exit 1
+          # Error if a call above did NOT fail
+          status=0
+          for outcome in "$GIT_DESCRIBE" "$NOTHING"; do
+            if [ "$outcome" != "failure" ]; then
+              echo "Error: a step that must fail ended '$outcome' ❌"
+              status=1
+            fi
+          done
+          if [ -n "$GIT_DESCRIBE_TAGS$NOTHING_TAGS" ]; then
+            echo "Error: a failed call still wrote outputs ❌"
+            status=1
+          fi
+          exit "$status"
