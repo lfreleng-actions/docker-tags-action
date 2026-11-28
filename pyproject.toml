@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Linux Foundation
+
+[project]
+name = "docker-tags-action"
+version = "0.0.0"
+description = "Computes the tags to publish for each container image in a build"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["entrypoint.py", "scripts", "tests"]
+
+[tool.basedpyright]
+pythonVersion = "3.11"
+include = ["entrypoint.py", "scripts", "tests"]
+typeCheckingMode = "standard"
