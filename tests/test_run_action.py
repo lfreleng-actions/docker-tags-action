@@ -127,7 +127,6 @@ class RunTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("| ``` a``b` ``` |", self.summary.read_text(encoding="utf-8"))
 
-    @unittest.expectedFailure
     def test_summary_keeps_spaces_around_name(self) -> None:
         # CommonMark strips one space from each end of a code span's
         # content when both ends have one, so `` ` a ` `` shows "a".
