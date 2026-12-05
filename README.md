@@ -212,6 +212,32 @@ Run the unit tests with:
 python3 -m unittest discover -s tests -t . -v
 ```
 
+Two [Atheris](https://github.com/google/atheris) fuzz harnesses check
+the documented contracts against generated inputs:
+
+- `fuzz/fuzz_tag_rules.py` drives `compute` and requires the outcome
+  the [Rules](#rules) give: the same images, tags, common tags and
+  timestamp, or a failure with at least one UTF-8 error. Where the
+  harness's own JSON decoding hits the recursion limit, which depends
+  on call depth, it requires a well-formed outcome but no particular
+  one.
+- `fuzz/fuzz_output_encoding.py` checks that `escape_data` keeps a
+  workflow command on one line and decodes back, that `markdown_cell`
+  and `summary_markdown` give one code span per cell showing the text
+  and one table row per image, and that a failed run logs every error
+  once, in order, as an `::error::` command.
+
+The unit tests replay every seed without Atheris. To fuzz by hand,
+install Atheris outside the project and run a harness from the
+repository root; with no corpus directory it fuzzes from its seeds, and
+given input files in place of directories it runs each once:
+
+```bash
+pip install atheris
+python3 fuzz/fuzz_tag_rules.py -max_total_time=60
+python3 fuzz/fuzz_output_encoding.py -max_total_time=60
+```
+
 ## Notes
 
 The rules replace the inline shell in `lfreleng-actions/docker-workflows`

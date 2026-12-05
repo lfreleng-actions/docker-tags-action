@@ -86,7 +86,10 @@ def markdown_cell(text: str) -> str:
     """Render text inside a Markdown table cell as a code span."""
     text = printable(text).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
     longest = max((len(run) for run in re.findall("`+", text)), default=0)
-    if longest:
+    # CommonMark strips one space from each end of a code span's content
+    # when both ends have one, unless it is all spaces; pad to keep them.
+    padded = text.startswith(" ") and text.endswith(" ") and text.strip(" ") != ""
+    if longest or padded:
         fence = "`" * (longest + 1)
         return f"{fence} {text} {fence}"
     return f"`{text}`"
