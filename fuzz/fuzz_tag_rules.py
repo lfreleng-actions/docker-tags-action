@@ -43,9 +43,11 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -164,11 +166,12 @@ def read_images(images_json: str) -> list[tuple[str, str]] | None:
         return None
     images: list[tuple[str, str]] = []
     names: set[str] = set()
-    for entry in data:
+    for entry in cast(list[object], data):
         if not isinstance(entry, dict):
             return None
-        name: object = entry.get("name")
-        tag: object = entry.get("tag", "")
+        fields = cast(dict[str, object], entry)
+        name = fields.get("name")
+        tag = fields.get("tag", "")
         if not isinstance(name, str) or not name or name in names:
             return None
         if not isinstance(tag, str):
@@ -367,6 +370,16 @@ def fuzz_one(data: bytes) -> None:
     check_input(data)
 
 
+class AtherisAPI(Protocol):
+    """The small Atheris API used by this harness."""
+
+    def instrument_all(self) -> None: ...
+
+    def Setup(self, args: list[str], callback: Callable[[bytes], None]) -> None: ...
+
+    def Fuzz(self) -> None: ...
+
+
 def main() -> None:
     """Fuzz, or replay the named files, per the harness contract."""
     # The mypy hook ignores missing imports and basedpyright bundles a
@@ -379,9 +392,10 @@ def main() -> None:
         for index, data in enumerate(SEEDS):
             (seed_dir / f"seed-{index:03d}").write_bytes(data)
         args.append(str(seed_dir))
-    atheris.instrument_all()  # pyright: ignore[reportAttributeAccessIssue]
-    atheris.Setup(args, fuzz_one)
-    atheris.Fuzz()
+    atheris_api = cast(AtherisAPI, atheris)
+    atheris_api.instrument_all()
+    atheris_api.Setup(args, fuzz_one)
+    atheris_api.Fuzz()
 
 
 if __name__ == "__main__":
