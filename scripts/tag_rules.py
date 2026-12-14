@@ -14,6 +14,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import cast
 
 METHOD_NONE = ""
 METHOD_LATEST = "latest"
@@ -158,7 +159,7 @@ def parse_entry(
     if not isinstance(entry, dict):
         errors.append(f"{where}: not a JSON object: {show(entry)}")
         return None
-    fields: dict[str, object] = {str(key): value for key, value in entry.items()}
+    fields = cast(dict[str, object], entry)
     name = fields.get("name")
     tag = fields.get("tag", "")
     valid_name: str | None = None
@@ -197,7 +198,7 @@ def parse_images(images_json: str, errors: list[str]) -> list[Entry]:
         return []
 
     seen: set[str] = set()
-    entries: list[object] = list(data)
+    entries: list[object] = cast(list[object], data)
     parsed = [
         parse_entry(index, entry, seen, errors) for index, entry in enumerate(entries)
     ]

@@ -47,7 +47,9 @@ import io
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol, cast
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -341,6 +343,16 @@ def fuzz_one(data: bytes) -> None:
     check_input(data)
 
 
+class AtherisAPI(Protocol):
+    """The small Atheris API used by this harness."""
+
+    def instrument_all(self) -> None: ...
+
+    def Setup(self, args: list[str], callback: Callable[[bytes], None]) -> None: ...
+
+    def Fuzz(self) -> None: ...
+
+
 def main() -> None:
     """Fuzz, or replay the named files, per the harness contract."""
     # The mypy hook ignores missing imports and basedpyright bundles a
@@ -353,9 +365,10 @@ def main() -> None:
         for index, data in enumerate(SEEDS):
             (seed_dir / f"seed-{index:03d}").write_bytes(data)
         args.append(str(seed_dir))
-    atheris.instrument_all()  # pyright: ignore[reportAttributeAccessIssue]
-    atheris.Setup(args, fuzz_one)
-    atheris.Fuzz()
+    atheris_api = cast(AtherisAPI, atheris)
+    atheris_api.instrument_all()
+    atheris_api.Setup(args, fuzz_one)
+    atheris_api.Fuzz()
 
 
 if __name__ == "__main__":
