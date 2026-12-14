@@ -16,4 +16,4 @@ files = ["entrypoint.py", "scripts", "tests"]
 [tool.basedpyright]
 pythonVersion = "3.11"
 include = ["entrypoint.py", "scripts", "tests"]
-typeCheckingMode = "standard"
+typeCheckingMode = "strict"
